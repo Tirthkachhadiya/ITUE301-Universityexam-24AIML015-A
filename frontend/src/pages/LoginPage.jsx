@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
@@ -8,10 +9,10 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [selectedRole, setSelectedRole] = useState('customer');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -20,37 +21,32 @@ export default function LoginPage() {
       return;
     }
 
-    const displayName = email.split('@')[0] || 'User';
-    login({
-      customer: {
-        name: displayName,
-        email: email.trim(),
-        role: selectedRole,
-      },
-      token: `demo-jwt-${selectedRole}-${Date.now()}`,
-      role: selectedRole,
-    });
+    setSubmitting(true);
+    try {
+      const data = await apiRequest('/api/v1/auth/login', {
+        method: 'POST',
+        body: {
+          email: email.trim(),
+          password,
+        },
+      });
 
-    navigate(selectedRole === 'agent' ? '/agent' : '/my-parcels');
-  };
+      const loggedInCustomer = data?.customer || data?.user || null;
+      const loggedInRole =
+        data?.role || loggedInCustomer?.role || 'customer';
 
-  const handleQuickDemo = (demoRole) => {
-    const demoUser = {
-      customer: {
-        name:
-          demoRole === 'agent'
-            ? 'Rohan (Agent)'
-            : demoRole === 'admin'
-            ? 'Priya (Admin)'
-            : 'Aarav (Customer)',
-        email: `${demoRole}@swiftparcel.in`,
-        role: demoRole,
-      },
-      token: `demo-jwt-${demoRole}`,
-      role: demoRole,
-    };
-    login(demoUser);
-    navigate(demoRole === 'agent' ? '/agent' : '/my-parcels');
+      login({
+        customer: loggedInCustomer,
+        token: data?.token,
+        role: loggedInRole,
+      });
+
+      navigate(loggedInRole === 'agent' ? '/agent' : '/my-parcels');
+    } catch (err) {
+      setError(err.message || 'Invalid credentials. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -62,8 +58,8 @@ export default function LoginPage() {
 
       {token && (
         <div className="info-banner">
-          Signed in as <strong>{customer?.name}</strong> ({role}). You can
-          switch accounts below or use the navigation bar.
+          Signed in as <strong>{customer?.name || customer?.email}</strong> (
+          {role}).
         </div>
       )}
 
@@ -94,43 +90,10 @@ export default function LoginPage() {
           />
         </div>
 
-        <div className="form-group">
-          <label htmlFor="login-role">Role</label>
-          <select
-            id="login-role"
-            value={selectedRole}
-            onChange={(e) => setSelectedRole(e.target.value)}
-          >
-            <option value="customer">Customer</option>
-            <option value="agent">Delivery Agent</option>
-            <option value="admin">Admin</option>
-          </select>
-        </div>
-
-        <button type="submit" className="btn btn-primary">
-          Sign In
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
+          {submitting ? 'Signing In…' : 'Sign In'}
         </button>
       </form>
-
-      <div className="demo-login-box">
-        <span className="demo-label">Quick Demo Access:</span>
-        <div className="demo-actions">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => handleQuickDemo('customer')}
-          >
-            Demo Customer
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => handleQuickDemo('agent')}
-          >
-            Demo Agent
-          </button>
-        </div>
-      </div>
     </section>
   );
 }
