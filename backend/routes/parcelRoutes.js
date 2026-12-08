@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import express from 'express';
+import Customer from '../models/Customer.js';
 import Hub from '../models/Hub.js';
 import Parcel from '../models/Parcel.js';
+import parcelEvents from '../events/parcelEvents.js';
 import authGuard from '../middleware/authGuard.js';
 import authorize from '../middleware/authorize.js';
 import validateParcel from '../middleware/validateParcel.js';
@@ -52,6 +54,16 @@ router.post(
         serviceType,
         charge: calculateCharge(weightKg, serviceType),
         status: 'booked',
+      });
+
+      const customer = await Customer.findById(req.user.id)
+        .select('email')
+        .lean();
+
+      parcelEvents.emit('parcel-booked', {
+        trackingId: parcel.trackingId,
+        destinationCity: parcel.destinationCity,
+        email: customer?.email || '',
       });
 
       return res.status(201).json({

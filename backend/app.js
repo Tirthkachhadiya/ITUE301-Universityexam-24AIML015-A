@@ -10,7 +10,7 @@ import parcelRoutes from './routes/parcelRoutes.js';
 const app = express();
 
 app.use(requestLogger);
-app.use(cors());
+app.use(cors({ exposedHeaders: ['X-Cache'] }));
 app.use(express.json());
 
 app.get('/api/v1/health', (_req, res) => {

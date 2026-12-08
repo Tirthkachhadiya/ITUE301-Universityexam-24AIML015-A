@@ -44,4 +44,34 @@ Database errors are mapped in [errorHandler.js](file:///D:/EXAM/24AIML_AWDF_EXT/
   }
   ```
 
+## Caching, Async Events & Scaling Analysis (Task 5)
+
+### Response-Time Evidence (`GET /api/v1/hubs` — 3 MISS vs 3 HIT)
+
+Measured from the Express `requestLogger` (`X-Cache: MISS` queried from MongoDB vs `X-Cache: HIT` served from `node-cache` with 60s TTL; cache invalidated via `PATCH /api/v1/hubs/:id` between MISS runs):
+
+| Trial | `X-Cache: MISS` (ms) | `X-Cache: HIT` (ms) |
+| --- | --- | --- |
+| 1 | `4.22` | `0.72` |
+| 2 | `2.15` | `0.55` |
+| 3 | `1.96` | `0.50` |
+| **Average** | **`2.78 ms`** | **`0.59 ms`** |
+
+Cache hits are roughly **4.7× faster** than cache misses (`0.59 ms` vs `2.78 ms` on average) because responses are served directly from in-memory RAM (`node-cache`) without round-trip network/query overhead to MongoDB.
+
+### Non-Blocking Event-Driven Notification Log (`POST /api/v1/parcels`)
+
+```text
+[NOTIFY] start [2026-12-08T09:45:29.781Z] trackingId=SP17967231297777379 email=customer@swiftparcel.in destination=Surat
+[POST] [/api/v1/parcels] [201] [6.83 ms]
+[NOTIFY] done [2026-12-08T09:45:31.785Z] trackingId=SP17967231297777379 email=customer@swiftparcel.in destination=Surat
+```
+
+`requestLogger` logs the `201` response in `6.83 ms` before `[NOTIFY] done` executes 2 seconds later (`09:45:31.785Z`).
+
+### Scaling Analysis (3 Backend Instances Behind a Load Balancer)
+
+With 3 backend instances behind a load balancer, `node-cache` lives in each process's local memory, so a `PATCH /api/v1/hubs/:id` invalidation on instance 1 leaves stale cached hubs on instances 2 and 3 until their 60s TTL expires. Similarly, an in-process `EventEmitter` only notifies listeners in the originating instance and loses pending 2-second `setTimeout` jobs if that process restarts or crashes. To keep every API instance **stateless** and horizontally scalable without sticky sessions, replace `node-cache` with a shared external cache such as **Redis**, and replace the in-process `EventEmitter` with a durable distributed message queue/broker such as **BullMQ (Redis)** or **RabbitMQ**.
+
+
 
