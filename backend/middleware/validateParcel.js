@@ -20,18 +20,17 @@ export default function validateParcel(req, res, next) {
     });
   }
 
-  if (
-    typeof weightKg !== 'number' ||
-    !Number.isFinite(weightKg) ||
-    weightKg <= 0
-  ) {
+  if (typeof weightKg !== 'number' || !Number.isFinite(weightKg)) {
     return res.status(400).json({
       success: false,
-      message: 'weightKg must be a valid number greater than 0.',
+      message: 'weightKg must be a valid number.',
     });
   }
 
-  if (!ALLOWED_SERVICE_TYPES.includes(serviceType)) {
+  if (
+    serviceType !== undefined &&
+    !ALLOWED_SERVICE_TYPES.includes(serviceType)
+  ) {
     return res.status(400).json({
       success: false,
       message: 'serviceType must be either "standard" or "express".',

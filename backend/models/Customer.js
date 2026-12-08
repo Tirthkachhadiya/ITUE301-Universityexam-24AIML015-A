@@ -21,7 +21,6 @@ const customerSchema = new mongoose.Schema(
     },
     phone: {
       type: String,
-      required: [true, 'Phone is required'],
       trim: true,
     },
     role: {

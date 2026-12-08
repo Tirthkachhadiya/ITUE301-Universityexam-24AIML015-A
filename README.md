@@ -17,3 +17,31 @@
 
 Our Express API exposes distinct resource-oriented endpoints (`/api/v1/auth/...`, `/api/v1/hubs`, `/api/v1/parcels/...`) and uses semantic HTTP methods (`GET`, `POST`, `PATCH`) together with standard HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`). It does not reach Level 3 because JSON responses do not embed HATEOAS hypermedia control links for state transitions.
 
+## MongoDB Validation & Error Mapping (Task 4)
+
+Database errors are mapped in [errorHandler.js](file:///D:/EXAM/24AIML_AWDF_EXT/backend/middleware/errorHandler.js) without exposing raw Mongoose errors or stack traces:
+
+- **`ValidationError` → `400`** (e.g., `POST /api/v1/parcels` with `weightKg: 35`):
+  ```json
+  {
+    "success": false,
+    "message": "Weight cannot exceed 30 kg",
+    "errors": ["Weight cannot exceed 30 kg"]
+  }
+  ```
+- **Duplicate key (`code: 11000`) → `409`** (e.g., duplicate `email` on `POST /api/v1/auth/register`):
+  ```json
+  {
+    "success": false,
+    "message": "Duplicate value for email: already exists."
+  }
+  ```
+- **Invalid ObjectId (`CastError`) → `400`** (e.g., invalid `originHubId` or `:id` param):
+  ```json
+  {
+    "success": false,
+    "message": "Invalid _id format."
+  }
+  ```
+
+

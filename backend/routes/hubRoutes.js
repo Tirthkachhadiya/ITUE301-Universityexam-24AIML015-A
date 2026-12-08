@@ -1,5 +1,4 @@
 import express from 'express';
-import mongoose from 'mongoose';
 import Hub from '../models/Hub.js';
 import authGuard from '../middleware/authGuard.js';
 import authorize from '../middleware/authorize.js';
@@ -20,15 +19,7 @@ router.get('/', async (_req, res, next) => {
 
 router.patch('/:id', authGuard, authorize('agent'), async (req, res, next) => {
   try {
-    const { id } = req.params;
-    if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid hub ID.',
-      });
-    }
-
-    const hub = await Hub.findById(id);
+    const hub = await Hub.findById(req.params.id);
     if (!hub) {
       return res.status(404).json({
         success: false,

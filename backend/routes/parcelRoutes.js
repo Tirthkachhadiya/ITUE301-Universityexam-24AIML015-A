@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import mongoose from 'mongoose';
 import Hub from '../models/Hub.js';
 import Parcel from '../models/Parcel.js';
 import authGuard from '../middleware/authGuard.js';
@@ -9,11 +8,7 @@ import validateParcel from '../middleware/validateParcel.js';
 
 const router = express.Router();
 
-const NEXT_STATUS = {
-  booked: 'in-transit',
-  'in-transit': 'out-for-delivery',
-  'out-for-delivery': 'delivered',
-};
+const FLOW = ['booked', 'in-transit', 'out-for-delivery', 'delivered'];
 
 function calculateCharge(weightKg, serviceType) {
   const base = 50 + 20 * weightKg;
@@ -22,8 +17,7 @@ function calculateCharge(weightKg, serviceType) {
 
 function generateTrackingId() {
   const suffix = crypto.randomInt(1000, 9999);
-  const stamp = Date.now().toString(36).toUpperCase();
-  return `SP-${stamp}-${suffix}`;
+  return `SP${Date.now()}${suffix}`;
 }
 
 router.post(
@@ -33,30 +27,22 @@ router.post(
   validateParcel,
   async (req, res, next) => {
     try {
-      const { originHubId, destinationCity, weightKg, serviceType } = req.body;
-
-      if (!mongoose.isValidObjectId(originHubId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid originHubId.',
-        });
-      }
+      const {
+        originHubId,
+        destinationCity,
+        weightKg,
+        serviceType = 'standard',
+      } = req.body;
 
       const hub = await Hub.findById(originHubId);
-      if (!hub) {
-        return res.status(404).json({
-          success: false,
-          message: 'Origin hub not found.',
-        });
-      }
-
-      if (!hub.isOperational) {
+      if (!hub || !hub.isOperational) {
         return res.status(400).json({
           success: false,
-          message: 'Selected origin hub is currently not operational.',
+          message: 'Origin hub does not exist or is not operational.',
         });
       }
 
+      // Charge is always computed server-side, ignoring any client-supplied charge
       const parcel = await Parcel.create({
         trackingId: generateTrackingId(),
         customerId: req.user.id,
@@ -80,9 +66,10 @@ router.post(
 
 router.get('/my', authGuard, authorize('customer'), async (req, res, next) => {
   try {
-    const parcels = await Parcel.find({ customerId: req.user.id }).sort({
-      createdAt: -1,
-    });
+    const parcels = await Parcel.find({ customerId: req.user.id })
+      .sort({ createdAt: -1 })
+      .populate('originHubId', 'name city');
+
     return res.status(200).json({
       success: true,
       parcels,
@@ -94,15 +81,7 @@ router.get('/my', authGuard, authorize('customer'), async (req, res, next) => {
 
 router.patch('/:id/cancel', authGuard, async (req, res, next) => {
   try {
-    const { id } = req.params;
-    if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid parcel ID.',
-      });
-    }
-
-    const parcel = await Parcel.findById(id);
+    const parcel = await Parcel.findById(req.params.id);
     if (!parcel) {
       return res.status(404).json({
         success: false,
@@ -118,7 +97,7 @@ router.patch('/:id/cancel', authGuard, async (req, res, next) => {
     }
 
     if (parcel.status !== 'booked') {
-      return res.status(409).json({
+      return res.status(400).json({
         success: false,
         message: `Only booked parcels can be cancelled (current status: ${parcel.status}).`,
       });
@@ -142,15 +121,7 @@ router.patch(
   authorize('agent'),
   async (req, res, next) => {
     try {
-      const { id } = req.params;
-      if (!mongoose.isValidObjectId(id)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid parcel ID.',
-        });
-      }
-
-      const parcel = await Parcel.findById(id);
+      const parcel = await Parcel.findById(req.params.id);
       if (!parcel) {
         return res.status(404).json({
           success: false,
@@ -158,22 +129,28 @@ router.patch(
         });
       }
 
-      const expectedNext = NEXT_STATUS[parcel.status];
-      if (!expectedNext) {
-        return res.status(409).json({
-          success: false,
-          message: `Parcel with status "${parcel.status}" cannot be moved to a next status.`,
-        });
-      }
-
-      if (req.body?.status && req.body.status !== expectedNext) {
+      const currentIndex = FLOW.indexOf(parcel.status);
+      if (currentIndex === -1 || currentIndex === FLOW.length - 1) {
         return res.status(400).json({
           success: false,
-          message: `Invalid status transition from "${parcel.status}" to "${req.body.status}". Expected "${expectedNext}".`,
+          message: `Parcel with status "${parcel.status}" cannot be advanced.`,
         });
       }
 
-      parcel.status = expectedNext;
+      const nextStatus =
+        req.body?.status !== undefined
+          ? req.body.status
+          : FLOW[currentIndex + 1];
+      const nextIndex = FLOW.indexOf(nextStatus);
+
+      if (nextIndex !== currentIndex + 1) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid status transition from "${parcel.status}" to "${nextStatus}". Expected "${FLOW[currentIndex + 1]}".`,
+        });
+      }
+
+      parcel.status = nextStatus;
       await parcel.save();
 
       return res.status(200).json({

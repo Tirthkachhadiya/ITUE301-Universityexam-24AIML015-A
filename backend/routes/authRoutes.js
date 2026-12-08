@@ -26,26 +26,16 @@ router.post('/register', async (req, res, next) => {
       typeof email !== 'string' ||
       !email.trim() ||
       typeof password !== 'string' ||
-      password.length < 6 ||
-      typeof phone !== 'string' ||
-      !phone.trim()
+      password.length < 6
     ) {
       return res.status(400).json({
         success: false,
         message:
-          'name, email, phone, and password (min 6 characters) are required.',
+          'name, email, and password (min 6 characters) are required.',
       });
     }
 
     const normalizedEmail = email.toLowerCase().trim();
-    const existing = await Customer.findOne({ email: normalizedEmail });
-    if (existing) {
-      return res.status(409).json({
-        success: false,
-        message: 'A customer with this email already exists.',
-      });
-    }
-
     const hashedPassword = await bcrypt.hash(password, 10);
 
     // Role is always forced to 'customer' regardless of client payload
@@ -53,7 +43,7 @@ router.post('/register', async (req, res, next) => {
       name: name.trim(),
       email: normalizedEmail,
       password: hashedPassword,
-      phone: phone.trim(),
+      phone: typeof phone === 'string' ? phone.trim() : '',
       role: 'customer',
     });
 
